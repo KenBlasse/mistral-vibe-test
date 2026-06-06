@@ -1,0 +1,38 @@
+/* App-spezifische Stile */
+
+/* Tab-Inhalt */
+.tab-content {
+  padding: 1rem;
+}
+
+/* Lade-Animation */
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.loading {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+/* Fehler-Meldungen */
+.error {
+  color: #d32f2f;
+  background-color: #ffebee;
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  margin: 0.5rem 0;
+}
+
+/* Erfolg-Meldungen */
+.success {
+  color: #388e3c;
+  background-color: #e8f5e9;
+  padding: 0.5rem 1rem;
+  border-radius: 4px;
+  margin: 0.5rem 0;
+}
