@@ -43,7 +43,7 @@ htmlcov/
 
 # Backend
 backend/rag_index
-backend/rag_index_docs.txt
+backend/rag_index_docs.json
 backend/temp_uploads/
 
 # Frontend

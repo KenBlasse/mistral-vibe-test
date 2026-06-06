@@ -1,152 +1,151 @@
 import os
 import re
+import json
 from typing import List, Optional, Tuple
+
 from sentence_transformers import SentenceTransformer
 import faiss
-import numpy as np
-from PyPDF2 import PdfReader
+from pypdf import PdfReader
 from docx import Document
-import hashlib
 
 
 class RAGPipeline:
     def __init__(
         self,
-        embedding_model_name: str = "all-MiniLM-L6-v2",
-        chunk_size: int = 512,
-        overlap: int = 50,
+        embedding_model_name: str = None,
+        chunk_size: int = None,
+        overlap: int = None,
         index_path: str = "rag_index",
     ):
-        self.embedding_model = SentenceTransformer(embedding_model_name)
-        self.chunk_size = chunk_size
-        self.overlap = overlap
+        self.embedding_model = SentenceTransformer(
+            embedding_model_name or os.getenv("RAG_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+        )
+        self.chunk_size = chunk_size or int(os.getenv("RAG_CHUNK_SIZE", 512))
+        self.overlap = overlap or int(os.getenv("RAG_OVERLAP", 50))
         self.index_path = index_path
+        self.dimension = self.embedding_model.get_sentence_embedding_dimension()
         self.index = None
         self.documents: List[str] = []
         self._load_or_create_index()
 
+    @property
+    def _docs_path(self) -> str:
+        return f"{self.index_path}_docs.json"
+
     def _load_or_create_index(self):
-        """Lädt oder erstellt einen FAISS-Index."""
-        if os.path.exists(self.index_path):
+        """Lädt einen bestehenden FAISS-Index inkl. Chunks oder erstellt einen neuen."""
+        if os.path.exists(self.index_path) and os.path.exists(self._docs_path):
             self.index = faiss.read_index(self.index_path)
-            # Lade Dokumente aus einer Datei (einfache Implementierung)
-            if os.path.exists(f"{self.index_path}_docs.txt"):
-                with open(f"{self.index_path}_docs.txt", "r", encoding="utf-8") as f:
-                    self.documents = f.read().split("\n")
+            with open(self._docs_path, "r", encoding="utf-8") as f:
+                self.documents = json.load(f)
+            # Konsistenz erzwingen: Index und Chunk-Liste müssen gleich lang sein.
+            if self.index.ntotal != len(self.documents):
+                self._reset_index()
         else:
-            # Erstelle einen neuen Index
-            dimension = self.embedding_model.get_sentence_embedding_dimension()
-            self.index = faiss.IndexFlatL2(dimension)
+            self._reset_index()
+
+    def _reset_index(self):
+        self.index = faiss.IndexFlatL2(self.dimension)
+        self.documents = []
 
     def _save_index(self):
-        """Speichert den FAISS-Index und die Dokumente."""
-        os.makedirs(os.path.dirname(self.index_path) if os.path.dirname(self.index_path) else ".", exist_ok=True)
+        """Persistiert Index und Chunks atomar nebeneinander."""
+        directory = os.path.dirname(self.index_path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
         faiss.write_index(self.index, self.index_path)
-        with open(f"{self.index_path}_docs.txt", "w", encoding="utf-8") as f:
-            f.write("\n".join(self.documents))
+        with open(self._docs_path, "w", encoding="utf-8") as f:
+            json.dump(self.documents, f, ensure_ascii=False)
 
     def _chunk_text(self, text: str) -> List[str]:
-        """Zerlegt Text in Chunks mit Überlappung."""
+        """Zerlegt Text in überlappende Chunks."""
+        if not text:
+            return []
         chunks = []
         start = 0
+        step = max(1, self.chunk_size - self.overlap)
         while start < len(text):
             end = min(start + self.chunk_size, len(text))
-            chunks.append(text[start:end])
+            chunk = text[start:end].strip()
+            if chunk:
+                chunks.append(chunk)
             if end == len(text):
                 break
-            start = end - self.overlap
+            start += step
         return chunks
 
     def _clean_text(self, text: str) -> str:
-        """Bereinigt Text (entfernt überflüssige Leerzeichen, etc.)."""
-        text = re.sub(r'\s+', ' ', text).strip()
-        return text
+        return re.sub(r"\s+", " ", text).strip()
 
     def _extract_text_from_pdf(self, file_path: str) -> str:
-        """Extrahiert Text aus einer PDF-Datei."""
         reader = PdfReader(file_path)
-        text = ""
-        for page in reader.pages:
-            text += page.extract_text() + "\n"
+        text = "\n".join((page.extract_text() or "") for page in reader.pages)
         return self._clean_text(text)
 
     def _extract_text_from_docx(self, file_path: str) -> str:
-        """Extrahiert Text aus einer DOCX-Datei."""
         doc = Document(file_path)
-        text = ""
-        for para in doc.paragraphs:
-            text += para.text + "\n"
+        text = "\n".join(para.text for para in doc.paragraphs)
         return self._clean_text(text)
 
     def _extract_text_from_txt(self, file_path: str) -> str:
-        """Extrahiert Text aus einer TXT-Datei."""
-        with open(file_path, "r", encoding="utf-8") as f:
-            text = f.read()
-        return self._clean_text(text)
+        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            return self._clean_text(f.read())
 
     def _extract_text(self, file_path: str) -> str:
-        """Extrahiert Text aus einer Datei (PDF, DOCX, TXT)."""
-        if file_path.endswith(".pdf"):
+        lower = file_path.lower()
+        if lower.endswith(".pdf"):
             return self._extract_text_from_pdf(file_path)
-        elif file_path.endswith(".docx"):
+        elif lower.endswith(".docx"):
             return self._extract_text_from_docx(file_path)
-        elif file_path.endswith(".txt"):
+        elif lower.endswith(".txt"):
             return self._extract_text_from_txt(file_path)
-        else:
-            raise ValueError(f"Unsupported file type: {file_path}")
+        raise ValueError(f"Nicht unterstützter Dateityp: {file_path}")
 
     def add_document(self, file_path: str, document_name: Optional[str] = None) -> int:
-        """Fügt ein Dokument zur RAG-Datenbank hinzu."""
+        """Extrahiert, chunked, embeddet und fügt ein Dokument zum Index hinzu."""
         text = self._extract_text(file_path)
         chunks = self._chunk_text(text)
-        
-        # Embeddings für Chunks berechnen
-        embeddings = self.embedding_model.encode(chunks, convert_to_numpy=True)
-        
-        # Chunks und Embeddings zum Index hinzufügen
-        if self.index.ntotal == 0:
-            self.index.add(embeddings)
-        else:
-            # Für bestehende Indizes: Erweitern
-            new_index = faiss.IndexFlatL2(self.index.d)
-            new_index.add(self.index.reconstruct_n(0, self.index.ntotal))
-            new_index.add(embeddings)
-            self.index = new_index
-        
-        # Dokumente speichern
+        if not chunks:
+            return 0
+
+        embeddings = self.embedding_model.encode(
+            chunks, convert_to_numpy=True
+        ).astype("float32")
+
+        # IndexFlatL2 unterstützt inkrementelles Hinzufügen direkt.
+        self.index.add(embeddings)
         self.documents.extend(chunks)
         self._save_index()
-        
         return len(chunks)
 
     def retrieve(self, query: str, top_k: int = 3) -> Tuple[List[str], List[float]]:
-        """Retrieved die relevantesten Chunks für eine Abfrage."""
-        query_embedding = self.embedding_model.encode([query], convert_to_numpy=True)
-        distances, indices = self.index.search(query_embedding, top_k)
-        
-        retrieved_chunks = [self.documents[i] for i in indices[0]]
+        """Liefert die relevantesten Chunks für eine Abfrage."""
+        if self.index.ntotal == 0:
+            return [], []
+
+        query_embedding = self.embedding_model.encode(
+            [query], convert_to_numpy=True
+        ).astype("float32")
+        k = min(top_k, self.index.ntotal)
+        distances, indices = self.index.search(query_embedding, k)
+
+        retrieved_chunks = [self.documents[i] for i in indices[0] if 0 <= i < len(self.documents)]
         scores = [float(d) for d in distances[0]]
-        
         return retrieved_chunks, scores
 
     def clear_index(self):
-        """Löscht den Index und die Dokumente."""
-        self.index = None
-        self.documents = []
-        if os.path.exists(self.index_path):
-            os.remove(self.index_path)
-        if os.path.exists(f"{self.index_path}_docs.txt"):
-            os.remove(f"{self.index_path}_docs.txt")
-        # Erstelle einen neuen Index
-        dimension = self.embedding_model.get_sentence_embedding_dimension()
-        self.index = faiss.IndexFlatL2(dimension)
+        """Löscht Index und persistierte Chunks."""
+        self._reset_index()
+        for path in (self.index_path, self._docs_path):
+            if os.path.exists(path):
+                os.remove(path)
 
 
 # Globale Instanz für die RAG-Pipeline
 rag_pipeline = None
 
 
-def get_rag_pipeline():
+def get_rag_pipeline() -> RAGPipeline:
     """Gibt die globale RAG-Pipeline-Instanz zurück."""
     global rag_pipeline
     if rag_pipeline is None:

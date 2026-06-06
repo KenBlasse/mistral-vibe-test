@@ -10,7 +10,7 @@ const RAGChatTab: React.FC = () => {
   const [isUploading, setIsUploading] = useState(false);
   const [model, setModel] = useState('mistral-7b');
   const [documents, setDocuments] = useState<string[]>([]);
-  const [topK, setTopK] = useState(3);
+  const topK = 3;
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Scroll zum Ende der Nachrichten

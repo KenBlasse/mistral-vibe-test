@@ -89,8 +89,8 @@ Das Frontend läuft auf `http://localhost:3000` und ist mit dem Backend verbunde
 # Mistral API Key (für Cloud-Chat)
 MISTRAL_API_KEY=your_mistral_api_key_here
 
-# Lokales Mistral-Modell (Pfad oder Name)
-LOCAL_MODEL_NAME=mistral-7b
+# Lokales Mistral-Modell (HF-Repo-ID oder lokaler Pfad)
+LOCAL_MODEL_NAME=mistralai/Mistral-7B-Instruct-v0.3
 
 # RAG-Einstellungen
 RAG_EMBEDDING_MODEL=all-MiniLM-L6-v2
@@ -103,8 +103,8 @@ PORT=8000
 ```
 
 ### Unterstützte Modelle
-- **Mistral API**: `mistral-tiny`, `mistral-small`, `mistral-medium`, `mistral-large`
-- **Lokale Modelle**: `mistral-7b`, `mixtral-8x7b` (oder andere lokale Mistral-Varianten)
+- **Mistral API**: `mistral-small-latest`, `mistral-medium-latest`, `mistral-large-latest` (siehe [Mistral-Modellübersicht](https://docs.mistral.ai/getting-started/models/))
+- **Lokale Modelle**: vollständige HF-Repo-IDs wie `mistralai/Mistral-7B-Instruct-v0.3` oder `mistralai/Mixtral-8x7B-Instruct-v0.1`. Die Kurznamen `mistral-7b` / `mixtral-8x7b` werden automatisch auf diese IDs gemappt.
 
 ---
 

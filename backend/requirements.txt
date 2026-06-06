@@ -1,22 +1,23 @@
 # FastAPI
-fastapi==0.109.0
-uvicorn==0.27.0
-python-multipart==0.0.6
+fastapi==0.115.6
+uvicorn==0.34.0
+python-multipart==0.0.18
 
-# Mistral API Client
-mistralai==1.0.0
+# Mistral API Client (v2.x)
+mistralai==2.4.9
 
 # Lokale Mistral-Modelle
-transformers==4.40.0
-accelerate==0.27.0
-torch==2.2.0
+transformers==4.47.1
+accelerate==1.2.1
+torch==2.5.1
+sentencepiece==0.2.0
 
 # RAG
-faiss-cpu==1.7.4
-sentence-transformers==2.2.2
+faiss-cpu==1.9.0
+sentence-transformers==3.3.1
 pypdf==4.1.0
 python-docx==1.1.0
 
 # Utilities
-pydantic==2.5.3
-python-dotenv==1.0.0
+pydantic==2.10.4
+python-dotenv==1.0.1
