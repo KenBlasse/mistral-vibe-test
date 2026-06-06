@@ -15,7 +15,7 @@ from models import (
     HealthResponse,
 )
 from rag_utils import get_rag_pipeline
-from local_model_utils import get_local_mistral
+from local_model_utils import get_local_mistral, loaded_model_names
 
 # Lade Umgebungsvariablen
 from dotenv import load_dotenv
@@ -37,12 +37,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initialisiere Mistral API Client
-try:
-    from mistralai.client import MistralClient
-    mistral_client = MistralClient(api_key=os.getenv("MISTRAL_API_KEY"))
-except ImportError:
-    mistral_client = None
+# Initialisiere Mistral API Client (mistralai >= 1.0, getestet mit 2.4.x)
+mistral_client = None
+_mistral_api_key = os.getenv("MISTRAL_API_KEY")
+if _mistral_api_key:
+    try:
+        from mistralai.client import Mistral
+        mistral_client = Mistral(api_key=_mistral_api_key)
+    except ImportError:
+        mistral_client = None
 
 
 # --- Endpunkte für Mistral API Chat ---
@@ -51,22 +54,25 @@ except ImportError:
 async def mistral_chat(request: ChatRequest):
     """Chat mit der Mistral API (Cloud)."""
     if mistral_client is None:
-        raise HTTPException(status_code=500, detail="Mistral API Client nicht verfügbar.")
-    
+        raise HTTPException(
+            status_code=503,
+            detail="Mistral API Client nicht verfügbar (MISTRAL_API_KEY gesetzt?).",
+        )
+
     try:
         # Konvertiere Nachrichtenformat für Mistral API
         mistral_messages = [
             {"role": msg.role, "content": msg.content}
             for msg in request.messages
         ]
-        
-        response = mistral_client.chat(
+
+        response = await mistral_client.chat.complete_async(
             model=request.model,
             messages=mistral_messages,
             temperature=request.temperature,
             max_tokens=request.max_tokens,
         )
-        
+
         return ChatMessage(
             role="assistant",
             content=response.choices[0].message.content,
@@ -114,11 +120,13 @@ async def upload_document(
 ):
     """Lädt ein Dokument für RAG hoch."""
     try:
-        # Speichere die Datei temporär
+        # Speichere die Datei temporär. basename() verhindert Path-Traversal
+        # über manipulierte Dateinamen (z. B. "../../etc/...").
+        safe_name = os.path.basename(file.filename or "") or "upload"
         temp_dir = "temp_uploads"
         os.makedirs(temp_dir, exist_ok=True)
-        
-        file_path = os.path.join(temp_dir, file.filename)
+
+        file_path = os.path.join(temp_dir, safe_name)
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         
@@ -196,20 +204,11 @@ async def clear_rag_index():
 
 @app.get("/api/health", response_model=HealthResponse)
 async def health_check():
-    """Health Check Endpunkt."""
-    try:
-        local_mistral = get_local_mistral()
-        model_info = local_mistral.get_model_info()
-        
-        return HealthResponse(
-            status="healthy",
-            local_models=[model_info["model_name"]] if model_info["is_loaded"] else [],
-        )
-    except Exception as e:
-        return HealthResponse(
-            status=f"unhealthy: {str(e)}",
-            local_models=[],
-        )
+    """Health Check. Lädt keine Modelle, meldet nur bereits geladene."""
+    return HealthResponse(
+        status="healthy",
+        local_models=loaded_model_names(),
+    )
 
 
 # --- Start ---

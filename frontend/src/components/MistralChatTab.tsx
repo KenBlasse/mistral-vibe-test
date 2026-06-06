@@ -7,7 +7,7 @@ import { sendMistralChat } from '../api';
 const MistralChatTab: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessageType[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [model, setModel] = useState('mistral-tiny');
+  const [model, setModel] = useState('mistral-small-latest');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Scroll zum Ende der Nachrichten
@@ -71,10 +71,9 @@ const MistralChatTab: React.FC = () => {
             onChange={(e) => setModel(e.target.value)}
             disabled={isLoading}
           >
-            <option value="mistral-tiny">Mistral Tiny</option>
-            <option value="mistral-small">Mistral Small</option>
-            <option value="mistral-medium">Mistral Medium</option>
-            <option value="mistral-large">Mistral Large</option>
+            <option value="mistral-small-latest">Mistral Small</option>
+            <option value="mistral-medium-latest">Mistral Medium</option>
+            <option value="mistral-large-latest">Mistral Large</option>
           </select>
           <button onClick={handleClearChat} disabled={isLoading || messages.length === 0}>
             Chat löschen
